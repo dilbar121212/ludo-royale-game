@@ -101,6 +101,14 @@ fun LudoGameScreen(
     var recordedHistory by remember { mutableStateOf(false) }
     var turnTimeLeft by remember { mutableStateOf(20) }
 
+    // Start soft ambient background music when board opens & stop on exit
+    DisposableEffect(Unit) {
+        LudoSoundEngine.startBackgroundMusic()
+        onDispose {
+            LudoSoundEngine.stopBackgroundMusic()
+        }
+    }
+
     LaunchedEffect(matchState.currentTurn, matchState.hasRolled) {
         turnTimeLeft = 20
         while (turnTimeLeft > 0) {
@@ -312,10 +320,14 @@ fun LudoGameScreen(
         if (matchState.seats[matchState.currentTurn] == SeatType.AI) return
 
         scope.launch {
+            LudoSoundEngine.playDiceRoll()
             isRollingAnim = true
             delay(280)
             isRollingAnim = false
             val updated = LudoRulesEngine.applyRoll(matchState)
+            if (updated.diceValue == 6) {
+                LudoSoundEngine.playSixFanfare()
+            }
             matchState = updated
             if (updated.isOnlineRoom) {
                 OnlineRoomManager.publishState(updated.roomCode, updated, playerDisplayName)
@@ -330,7 +342,20 @@ fun LudoGameScreen(
             matchState.currentTurn != matchState.localOnlineColor
         ) return
 
+        val beforeActiveCount = matchState.tokens.count { !it.isInYard }
+        val beforeFinishedCount = matchState.tokens.count { it.isFinished }
         val updated = LudoRulesEngine.applyMove(matchState, token.index)
+        val afterActiveCount = updated.tokens.count { !it.isInYard }
+        val afterFinishedCount = updated.tokens.count { it.isFinished }
+
+        when {
+            updated.winners.size > matchState.winners.size -> LudoSoundEngine.playVictoryFanfare()
+            afterActiveCount < beforeActiveCount -> LudoSoundEngine.playCaptureOpponent() // Opponent token killed!
+            afterFinishedCount > beforeFinishedCount -> LudoSoundEngine.playTokenHome()
+            token.isInYard -> LudoSoundEngine.playTokenExitYard()
+            else -> LudoSoundEngine.playPawnStep()
+        }
+
         matchState = updated
         if (updated.isOnlineRoom) {
             scope.launch {
